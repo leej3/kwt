@@ -445,6 +445,7 @@ func (c *Controller) launchDetached(ctx context.Context, exited chan<- error) er
 	return kitdaemon.StartDetached(ctx, kitdaemon.StartDetachedOptions{
 		Executable: c.options.Executable,
 		Args:       []string{"serve", "--daemon-child"},
+		Dir:        c.options.Home,
 		Env: environmentWithCanonicalHome(
 			c.options.Environment,
 			c.options.Home,
