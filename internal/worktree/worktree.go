@@ -503,7 +503,8 @@ func (m *Manager) generateWorktreePathForRepository(
 		)
 		if err != nil {
 			// Fall back to default hierarchy if template is invalid
-			return url.GenerateWorktreePath(baseDir, repoInfo, branch), nil
+			path := url.GenerateWorktreePath(baseDir, repoInfo, branch)
+			return path, ensurePathWithinBase(baseDir, path)
 		}
 
 		// Generate path using template

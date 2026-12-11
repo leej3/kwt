@@ -1557,6 +1557,15 @@ func TestGenerateWorktreePathRejectsSymlinkEscapeFromBaseDir(t *testing.T) {
 	if !strings.Contains(err.Error(), "outside worktree base") {
 		t.Fatalf("generateWorktreePath() error = %v, want outside worktree base", err)
 	}
+
+	// Invalid templates use the default host-based hierarchy.
+	m.config.Naming.Template = "{{"
+	if err := os.Symlink(outsideDir, filepath.Join(baseDir, "github.com")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.generateWorktreePath("feature/read-api"); err == nil {
+		t.Fatal("template fallback must also check the destination")
+	}
 }
 
 func TestManagerAdd_ConfigurableSetupIntegration(t *testing.T) {
