@@ -919,25 +919,32 @@ func TestRemovalServicePreservesConfirmedSessionForInitializedSubmodule(t *testi
 	)
 	generation, err := openSharedWorktrees(t, git.New(repositoryPath)).EnsureIdentity(t.Context(), worktreePath, shared.IdentityPolicy{FileName: "kwt-generation", Generate: true})
 	require.NoError(t, err)
-	guard := &recordingRemovalSessionGuard{}
 	home := t.TempDir()
 	registerRemovalRepository(t, home, repositoryPath)
+	check := func(t *testing.T) {
+		guard := &recordingRemovalSessionGuard{}
 
-	result, err := newFixtureRemovalService(RemovalServiceOptions{
-		Home: home, SessionGuard: guard,
-	}).Remove(t.Context(), RemovalRequest{
-		RepositoryPath: repositoryPath,
-		Path:           worktreePath, ExpectedGeneration: generation,
-		Expansion: testExpansion(t),
-		Session: &RemovalSessionCondition{
-			SessionName: removalSessionName(t, worktreePath, "guarded-submodule"), Absent: true,
-		},
-	})
+		result, err := newFixtureRemovalService(RemovalServiceOptions{
+			Home: home, SessionGuard: guard,
+		}).Remove(t.Context(), RemovalRequest{
+			RepositoryPath: repositoryPath,
+			Path:           worktreePath, ExpectedGeneration: generation,
+			Expansion: testExpansion(t),
+			Session: &RemovalSessionCondition{
+				SessionName: removalSessionName(t, worktreePath, "guarded-submodule"),
+				ServerPID:   "123", SessionID: "$4", CreatedAt: "1720000000",
+			},
+		})
 
-	require.Error(t, err)
-	assert.False(t, result.WorktreeRemoved)
-	assert.False(t, guard.quiesced, "initialized submodule must fail before quiescing its session")
-	assert.DirExists(t, worktreePath)
+		require.Error(t, err)
+		assert.False(t, result.WorktreeRemoved)
+		assert.False(t, guard.quiesced)
+		assert.False(t, guard.terminated)
+		assert.DirExists(t, worktreePath)
+	}
+	t.Run("initialized", check)
+	runRemovalGit(t, worktreePath, "submodule", "deinit", "--", "dependency")
+	t.Run("deinitialized with local module history", check)
 }
 
 func TestRemovalServiceResumesSessionWhenCheckoutChangesDuringQuiesce(t *testing.T) {

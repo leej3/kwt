@@ -455,6 +455,14 @@ func (s *Scope) removalPreflight(ctx context.Context, req RemovalRequest, probes
 		return check, &ConditionError{Reason: ReasonDirty, Path: req.Path}
 	}
 	if !req.DeferNativePreflight && !req.Force && check.Entry.Exists && check.Disposition == CleanupWorktree {
+		// Native Git preserves local module repositories even after deinit.
+		modules, err := os.Stat(filepath.Join(check.Entry.GitDir, "modules"))
+		if err == nil && modules.IsDir() {
+			return check, &ConditionError{Reason: ReasonInitializedSubmodule, Path: req.Path}
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return check, fmt.Errorf("inspect worktree module repositories: %w", err)
+		}
 		out, err := s.repo.run(ctx, req.Path, "submodule", "status", "--recursive")
 		if err != nil {
 			return check, fmt.Errorf("inspect worktree submodules: %w", err)

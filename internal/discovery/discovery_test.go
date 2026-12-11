@@ -629,6 +629,32 @@ func TestDiscoverGlobalWorktrees_MainAndLinkedWorktrees(t *testing.T) {
 	}
 }
 
+func TestDiscoverGlobalWorktreesClassifiesDirectorySymlinkFromGitInventory(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "main")
+	repo := initRepoAt(t, root, "")
+	linked := filepath.Join(base, "linked")
+	repo.CreateBranch(t, "topic")
+	require.NoError(t, repo.run("checkout", "main"))
+	repo.CreateWorktree(t, linked, "topic")
+	dotGit := filepath.Join(linked, ".git")
+	data, err := os.ReadFile(dotGit)
+	require.NoError(t, err)
+	admin, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
+	require.True(t, ok)
+	require.NoError(t, os.Remove(dotGit))
+	if err := os.Symlink(admin, dotGit); err != nil {
+		t.Skipf("directory symlinks unavailable: %v", err)
+	}
+
+	entries, err := DiscoverGlobalWorktrees(base, nil)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	for _, entry := range entries {
+		require.Equal(t, entry.Branch == "main", entry.IsMain)
+	}
+}
+
 func TestDiscoverGlobalWorktreesReportsRepositorySnapshotFailure(t *testing.T) {
 	baseDir := t.TempDir()
 	repoDir := filepath.Join(baseDir, "repo", "main")

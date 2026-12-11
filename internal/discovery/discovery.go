@@ -648,9 +648,6 @@ func extractWorktreeCandidates(
 				if err != nil {
 					continue
 				}
-				if candidates[index].isMain {
-					entry.IsMain = true
-				}
 				results[index] = entry
 			}
 		}()

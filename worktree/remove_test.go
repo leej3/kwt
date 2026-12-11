@@ -29,6 +29,42 @@ func removalFixture(t *testing.T) (string, *worktree.Repository, worktree.Remova
 	}
 }
 
+func TestRemovalInspectsIgnoredFilesOnlyOnRequest(t *testing.T) {
+	for _, link := range []bool{false, true} {
+		name := "gitfile"
+		if link {
+			name = "directory symlink"
+		}
+		t.Run(name, func(t *testing.T) {
+			root, repo, req := removalFixture(t)
+			if link {
+				dotGit := filepath.Join(req.Path, ".git")
+				require.NoError(t, os.Remove(dotGit))
+				if err := os.Symlink(req.Conditions.ExpectedGitDir, dotGit); err != nil {
+					t.Skipf("directory symlinks unavailable: %v", err)
+				}
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(root, ".git", "info", "exclude"), []byte("ignored.txt\n"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(req.Path, "ignored.txt"), []byte("cache\n"), 0o600))
+			inspect := func(wantDirty bool) {
+				t.Helper()
+				got, err := repo.InspectRemoval(t.Context(), req)
+				require.NoError(t, err)
+				require.Equal(t, wantDirty, got.Dirty)
+			}
+			inspect(false)
+			req.Conditions.IncludeIgnored = true
+			inspect(true)
+			req.Conditions.IncludeIgnored = false
+			req.IncludeIgnored = true
+			inspect(true)
+			req.IncludeIgnored = false
+			require.NoError(t, os.WriteFile(filepath.Join(req.Path, "untracked.txt"), []byte("keep\n"), 0o600))
+			inspect(true)
+		})
+	}
+}
+
 func TestRemovalRevalidatesConditionsInsideClaim(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"generation", "head", "backlink", "branch", "repository", "upstream repository", "upstream branch", "staged", "ignored"} {
