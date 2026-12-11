@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -444,4 +446,89 @@ func TestBranchNameReadsDoNotWaitForTheRepositoryLock(t *testing.T) {
 	name, err := repo.SelectBranchName(ctx, worktree.BranchNameRequest{Branch: "feature", Suffixes: []string{"2", "3"}})
 	require.NoError(err)
 	require.Equal("feature-2", name.Branch)
+}
+
+func TestIsolatedCreateReadsResidentPrivateAnnexContent(t *testing.T) {
+	if _, err := exec.LookPath("git-annex"); err != nil {
+		t.Skip("git-annex is unavailable")
+	}
+	root, _ := fixture(t)
+	git(t, root, "config", "--local", "annex.private", "true")
+	git(t, root, "config", "--local", "user.name", "Fixture")
+	git(t, root, "config", "--local", "user.email", "fixture@example.invalid")
+	git(t, root, "annex", "init", "--no-autoenable")
+	payload := []byte("resident measurement")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "payload.bin"), payload, 0o600))
+	git(t, root, "annex", "add", "--force-large", "--", "payload.bin")
+	// Annex protects object directories, including against t.TempDir cleanup.
+	t.Cleanup(func() {
+		require.NoError(t, filepath.WalkDir(filepath.Join(root, ".git", "annex"), func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && entry.IsDir() {
+				return os.Chmod(path, 0o700)
+			}
+			return err
+		}))
+	})
+	unlocked := filepath.Join(root, "unlocked.bin")
+	require.NoError(t, os.WriteFile(unlocked, []byte("available unlocked data"), 0o600))
+	git(t, root, "annex", "add", "--force-large", "--", "unlocked.bin")
+	git(t, root, "commit", "-m", "Save measurement")
+	git(t, root, "annex", "unlock", "--", "unlocked.bin")
+	git(t, root, "commit", "-m", "Record unlocked representation")
+	git(t, root, "config", "--local", "filter.unrelated.process", "unused-filter")
+	git(t, root, "branch", "saved")
+	created, err := open(t, root, kwtPolicy()).Create(t.Context(), worktree.CreateRequest{
+		Git: managed.CreateWorktreeOptions{
+			Path: filepath.Join(resolvedTempDir(t), "created"), Branch: "saved",
+			Mode: managed.CheckoutExistingBranch, Checkout: managed.CheckoutIsolated,
+		},
+	})
+	require.NoError(t, err)
+	// An annex command here would itself initialize the checkout and mask a failure.
+	got, err := os.ReadFile(filepath.Join(created.Path, "payload.bin"))
+	require.NoError(t, err)
+	require.Equal(t, payload, got)
+	require.Equal(t, "false", git(t, created.Path, "config", "--worktree", "--get", "submodule.recurse"))
+	require.Empty(t, git(t, created.Path, "config", "--worktree", "--get", "filter.annex.smudge"))
+	require.Empty(t, git(t, created.Path, "config", "--worktree", "--get", "filter.unrelated.process"))
+	got, err = os.ReadFile(filepath.Join(created.Path, "unlocked.bin"))
+	require.NoError(t, err)
+	require.Equal(t, "available unlocked data", string(got))
+	require.Empty(t, git(t, created.Path, "status", "--porcelain"))
+	require.NoError(t, os.WriteFile(filepath.Join(created.Path, "unlocked.bin"), []byte("independently edited data"), 0o600))
+	git(t, created.Path, "add", "--", "unlocked.bin")
+	key := git(t, created.Path, "annex", "lookupkey", "unlocked.bin")
+	require.Equal(t, "/annex/objects/"+key, git(t, created.Path, "cat-file", "blob", ":unlocked.bin"))
+	got, err = os.ReadFile(filepath.Join(created.Path, git(t, created.Path, "annex", "contentlocation", key)))
+	require.NoError(t, err)
+	require.Equal(t, "independently edited data", string(got))
+	hooks, err := os.ReadDir(git(t, created.Path, "config", "--worktree", "--get", "core.hooksPath"))
+	require.NoError(t, err)
+	require.Empty(t, hooks)
+
+	// A normal registered project can use a trusted linked checkout that
+	// skipped its post-checkout hook. The same local repair must apply there.
+	git(t, root, "config", "--local", "core.hooksPath", os.DevNull)
+	git(t, root, "branch", "trusted-annex")
+	repo := open(t, root, kwtPolicy())
+	trusted, err := repo.Create(t.Context(), worktree.CreateRequest{Git: managed.CreateWorktreeOptions{
+		Path: filepath.Join(resolvedTempDir(t), "trusted"), Branch: "trusted-annex",
+		Mode: managed.CheckoutExistingBranch, Checkout: managed.CheckoutTrusted,
+	}})
+	require.NoError(t, err)
+	trustedFile := filepath.Join(trusted.Path, "unlocked.bin")
+	got, err = os.ReadFile(trustedFile)
+	require.NoError(t, err)
+	require.Equal(t, "available unlocked data", string(got))
+	pointer := git(t, trusted.Path, "cat-file", "blob", "HEAD:unlocked.bin") + "\n"
+	require.NoError(t, os.WriteFile(trustedFile, []byte(pointer), 0o600))
+	commonConfig := git(t, root, "config", "--local", "--list")
+	require.NoError(t, repo.WithLock(t.Context(), func(scope *worktree.Scope) error {
+		return scope.PrepareAnnexCheckout(t.Context(), trusted.Path)
+	}))
+	got, err = os.ReadFile(trustedFile)
+	require.NoError(t, err)
+	require.Equal(t, "available unlocked data", string(got))
+	require.Empty(t, git(t, trusted.Path, "status", "--porcelain"))
+	require.Equal(t, commonConfig, git(t, root, "config", "--local", "--list"))
 }

@@ -429,6 +429,13 @@ kwt builds the destination path. Submodules are not recursively updated during
 creation; inspect the superproject first, then update submodules explicitly
 after acknowledgement.
 
+For git-annex repositories, locally stored locked and unlocked files are
+available when the checkout opens. A new clone with a git-annex metadata branch
+initializes a private local annex. Missing data remains available for explicit
+retrieval. Isolated worktrees use the installed git-annex process filter so
+`git add` of an edited unlocked file stages an annex reference. Opening an
+older isolated worktree prepares it the same way.
+
 The created worktree participates in ordinary status and fleet observation.
 Review the checkout and run `kwt open <worktree>` as the explicit
 acknowledgement that opts in to its layout and pane commands.

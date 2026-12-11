@@ -81,7 +81,7 @@ func (r *Repository) createReentrant(ctx context.Context, req CreateRequest) (re
 			return fmt.Errorf("release creation reservation: %w", err)
 		}
 		var err error
-		result, err = s.finalize(ctx, result)
+		result, err = s.finalize(ctx, result, req.Git.NoCheckout)
 		return err
 	})
 	if err != nil && !entered && req.Identity.FileName != "" {

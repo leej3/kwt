@@ -89,7 +89,7 @@ func (s *Scope) Create(ctx context.Context, req CreateRequest) (CreateResult, er
 	if err != nil {
 		return result, err
 	}
-	return s.finalize(ctx, result)
+	return s.finalize(ctx, result, req.Git.NoCheckout)
 }
 
 func (r *Repository) create(ctx context.Context, req CreateRequest) (CreateResult, error) {
@@ -134,7 +134,7 @@ func (s *Scope) Import(ctx context.Context, req ImportRequest) (CreateResult, er
 	if err != nil {
 		return result, err
 	}
-	return s.finalize(ctx, result)
+	return s.finalize(ctx, result, false)
 }
 
 func (r *Repository) validateCreation(root, script string, identity IdentityPolicy) error {
@@ -193,21 +193,25 @@ func (r *Repository) attemptCandidates(ctx context.Context, candidates []Checkou
 	return CreateResult{}, last
 }
 
-func (s *Scope) finalize(ctx context.Context, result CreateResult) (CreateResult, error) {
+func (s *Scope) finalize(ctx context.Context, result CreateResult, noCheckout bool) (CreateResult, error) {
 	if err := s.configureBareLinked(ctx, result.Path); err != nil {
 		return result, err
 	}
 	a := result.acquired
-	if a.identity.FileName == "" {
-		return result, nil
+	if a.identity.FileName != "" {
+		value, err := s.EnsureIdentity(ctx, a.git.Path, a.identity)
+		if err != nil {
+			a.preserve = true
+			return result, fmt.Errorf("%w: %w", ErrIdentityUnavailable, err)
+		}
+		a.identity.Value, a.identity.Generate, a.ready = value, false, true
+		result.IdentityValue = value
 	}
-	value, err := s.EnsureIdentity(ctx, a.git.Path, a.identity)
-	if err != nil {
-		a.preserve = true
-		return result, fmt.Errorf("%w: %w", ErrIdentityUnavailable, err)
+	if !noCheckout {
+		if err := s.PrepareAnnexCheckout(ctx, result.Path); err != nil {
+			return result, fmt.Errorf("prepare git-annex worktree: %w", err)
+		}
 	}
-	a.identity.Value, a.identity.Generate, a.ready = value, false, true
-	result.IdentityValue = value
 	return result, nil
 }
 

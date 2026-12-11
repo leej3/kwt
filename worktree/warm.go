@@ -387,7 +387,7 @@ func (s *Scope) ClaimWarm(ctx context.Context, req WarmClaimRequest) (CreateResu
 	if err = s.SetUpstream(ctx, managed.WorktreeUpstreamOptions{Path: moved.Path, Policy: opts.Upstream}); err != nil {
 		return result, true, err
 	}
-	result, err = s.finalize(ctx, result)
+	result, err = s.finalize(ctx, result, false)
 	return result, true, err
 }
 

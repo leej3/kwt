@@ -69,7 +69,7 @@ func runDirectorySessionEstablishment(ctx context.Context, cfg *models.Config, p
 		return err
 	}
 	return runGuardedWorktreeOperation(ctx, checkout, func(mainPath string, _ []models.Project) error {
-		return withCurrentWorktreeIdentity(ctx, mainPath, checkout, generation, func() error {
+		return withCurrentWorktreeIdentity(ctx, mainPath, checkout, generation, names, func() error {
 			if err := samePath(); err != nil {
 				return err
 			}
@@ -209,7 +209,7 @@ func withCurrentWorktreeSession(
 	establish func(string) error,
 ) (string, error) {
 	var sessionName string
-	err := withCurrentWorktreeIdentity(ctx, mainPath, worktreePath, expectedGeneration, func() error {
+	err := withCurrentWorktreeIdentity(ctx, mainPath, worktreePath, expectedGeneration, protectedNames, func() error {
 		var err error
 		sessionName, _, err = lifecycle.ResolveCurrentWorktreeSessionIdentity(
 			ctx,
@@ -225,12 +225,15 @@ func withCurrentWorktreeSession(
 	return sessionName, err
 }
 
-func withCurrentWorktreeIdentity(ctx context.Context, mainPath, worktreePath, expectedGeneration string, operation func() error) error {
-	repo, err := git.NewWithContext(ctx, mainPath).WorktreeRepository(ctx, nil)
+func withCurrentWorktreeIdentity(ctx context.Context, mainPath, worktreePath, expectedGeneration string, protectedNames []string, operation func() error) error {
+	repo, err := git.NewWithContext(ctx, mainPath).WorktreeRepository(ctx, protectedNames)
 	if err != nil {
 		return err
 	}
-	return repo.WithIdentity(ctx, worktreePath, shared.IdentityPolicy{FileName: "kwt-generation", Value: expectedGeneration}, func(*shared.Scope) error {
+	return repo.WithIdentity(ctx, worktreePath, shared.IdentityPolicy{FileName: "kwt-generation", Value: expectedGeneration}, func(scope *shared.Scope) error {
+		if err := scope.PrepareAnnexCheckout(ctx, worktreePath); err != nil {
+			return err
+		}
 		return operation()
 	})
 }
