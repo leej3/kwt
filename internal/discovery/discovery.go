@@ -321,7 +321,7 @@ func scanGlobalTreeBounded(
 				if mode.rejectMalformed() {
 					return dirScanResult{err: fmt.Errorf("invalid linked worktree metadata %s", gitPath)}
 				}
-			} else if !isSubmoduleGitDir(probe.Target) {
+			} else if !isEmbeddedSubmodule(ctx, dir, probe.Target) {
 				return dirScanResult{candidate: &worktreeCandidate{path: dir}}
 			}
 		}
@@ -583,8 +583,7 @@ func probeGlobalLinkedWorktree(ctx context.Context, path string, mode globalScan
 		}
 		return result{}
 	}
-	// Skip submodules — their gitdir points to .git/modules/...
-	if isSubmoduleGitDir(gitDir) {
+	if isEmbeddedSubmodule(ctx, path, gitDir) {
 		return result{}
 	}
 	return result{candidate: &worktreeCandidate{path: path}}
@@ -928,6 +927,24 @@ func getCurrentCommitHash(worktreePath string) (string, error) {
 	}
 
 	return strings.TrimSpace(output), nil
+}
+
+// Skip installed children, but keep independent worktrees created from them.
+// A submodule name can itself contain "worktrees", so confirm the common
+// directory with Git before admitting the candidate to the inventory.
+func isEmbeddedSubmodule(ctx context.Context, path, target string) bool {
+	if !isSubmoduleGitDir(target) {
+		return false
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(path, target)
+	}
+	parent := filepath.Dir(target)
+	if !strings.EqualFold(filepath.Base(parent), "worktrees") {
+		return true
+	}
+	common, err := git.NewForInventory(ctx, path, nil).GetCommonDir()
+	return err != nil || utils.PathKey(common) != utils.PathKey(filepath.Dir(parent))
 }
 
 // isSubmoduleGitDir checks whether a gitdir path uses Git's standard submodule

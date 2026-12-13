@@ -1189,3 +1189,17 @@ func BenchmarkFilterGlobalWorktrees(b *testing.B) {
 		FilterGlobalWorktrees(entries, "branch-500")
 	}
 }
+
+func TestDiscoverLinkedCheckoutOfSubmodule(t *testing.T) {
+	parent := NewTestRepository(t)
+	child := NewTestRepository(t)
+	require.NoError(t, parent.run("-c", "protocol.file.allow=always", "submodule", "add", child.Path, "child"))
+	base := t.TempDir()
+	linked := filepath.Join(base, "linked")
+	require.NoError(t, parent.run("-C", "child", "worktree", "add", "-b", "topic", linked))
+	entries, err := DiscoverGlobalWorktrees(base, nil)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, linked, entries[0].Path)
+	require.False(t, entries[0].IsMain)
+}
