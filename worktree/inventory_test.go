@@ -147,6 +147,10 @@ func TestInventoryResolvesSeparateGitDirectoryAndBareContainer(t *testing.T) {
 			}
 			linked := filepath.Join(container, "linked")
 			git(t, main, "worktree", "add", "-b", "linked", linked)
+			if separate {
+				git(t, main, "config", "extensions.worktreeConfig", "true")
+				git(t, linked, "config", "--worktree", "core.worktree", linked)
+			}
 			repo := open(t, linked, kwtPolicy())
 			inventory, err := repo.Inspect(t.Context())
 			require.NoError(t, err)

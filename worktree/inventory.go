@@ -604,7 +604,8 @@ func (r *Repository) mainRoot(ctx context.Context, entries []gitworktree.Porcela
 	if pathKey(entries[0].Path) != pathKey(r.commonDir) {
 		return entries[0].Path, nil
 	}
-	root, err := r.run(ctx, r.path, "config", "--path", "--get", "core.worktree")
+	// A linked checkout can override core.worktree in its own config.worktree.
+	root, err := r.run(ctx, r.path, "--git-dir="+r.commonDir, "config", "--path", "--get", "core.worktree")
 	if err == nil && strings.TrimSpace(string(root)) != "" {
 		path := strings.TrimSpace(string(root))
 		if !filepath.IsAbs(path) {
